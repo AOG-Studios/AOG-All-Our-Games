@@ -25,5 +25,8 @@ src-tauri/gen/schemas/
 .DS_Store
 Thumbs.db
 *.txt
+!CHANGELOG.txt
+!README.txt
+!THIRD_PARTY_NOTICES.txt
 !src-tauri/steam-bridge/THIRD-PARTY-NOTICES.txt
 !src-tauri/steam-bridge/licenses/*.txt

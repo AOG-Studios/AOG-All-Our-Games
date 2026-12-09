@@ -1,0 +1,8 @@
+THIRD-PARTY NOTICES
+
+Legendary
+
+AOG packages the unmodified Legendary command-line client, version 0.21.1,
+from https://github.com/legendary-gl/legendary. Legendary is licensed under
+GNU GPL version 3. The corresponding upstream source archive and its license
+are included with the application at licenses/legendary-source-0.21.1.zip.

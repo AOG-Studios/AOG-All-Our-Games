@@ -1,0 +1,6 @@
+AOG CHANGELOG
+
+## 0.1.0
+- Refined the unified game library and its navigation.
+- Improved Steam account sign-in and connection handling.
+- Added release-note and update-check entry points to the application.
