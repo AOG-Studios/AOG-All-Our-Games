@@ -57,8 +57,14 @@ jobs:
             throw "CHANGELOG.txt must contain a ## $version section before publishing."
           }
 
-          $notesPath = Join-Path $env:RUNNER_TEMP "aog-release-notes.txt"
-          Set-Content -Path $notesPath -Value $section.Value.Trim() -Encoding utf8
+          $notesPath = Join-Path $env:RUNNER_TEMP "AOG_${version}_RELEASE_NOTES.txt"
+          $notes = @"
+          AOG $version - Windows x64
+
+          $($section.Value.Trim())
+          "@
+          Set-Content -Path $notesPath -Value $notes.Trim() -Encoding utf8
+
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter "*setup.exe" -File |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
@@ -66,11 +72,22 @@ jobs:
             throw "The Tauri build did not produce an NSIS setup executable."
           }
 
-          $checksumPath = Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"
-          $checksum = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path $checksumPath -Value "$checksum  $($installer.Name)" -NoNewline -Encoding ascii
+          $appExe = Join-Path (Get-Location) "src-tauri/target/release/aog.exe"
+          if (-not (Test-Path -Path $appExe -PathType Leaf)) {
+            throw "The Tauri build did not produce the AOG application executable."
+          }
 
-          gh release create $tag $installer.FullName CHANGELOG.txt $checksumPath `
+          $checksumPath = Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"
+          $checksums = @(
+            foreach ($asset in @($installer.FullName, $appExe)) {
+              $file = Get-Item -Path $asset
+              $checksum = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$checksum  $($file.Name)"
+            }
+          )
+          Set-Content -Path $checksumPath -Value ($checksums -join "`n") -NoNewline -Encoding ascii
+
+          gh release create $tag $installer.FullName $appExe $notesPath CHANGELOG.txt $checksumPath `
             --title "AOG $tag" `
             --notes-file $notesPath `
             --latest

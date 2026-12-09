@@ -66,7 +66,7 @@ import {
 import { initialLibraryView, isStartingPage, readStartingPage, type StartingPage } from "./lib/startingPage";
 import type { ErrorNotification, Game, GameMetadata, LibraryView, ScanSummary, SteamGameDetails, SteamGameDetailsProgress, UpdateDownloadProgress, UpdateInfo } from "./types";
 import { getErrorCode, safeErrorMessage } from "./lib/errorCodes";
-import localChangelog from "../CHANGELOG.md?raw";
+import localChangelog from "../CHANGELOG.txt?raw";
 
 type SortOrder =
   | "achievements"

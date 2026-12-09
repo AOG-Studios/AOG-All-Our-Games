@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="orbit" x1="64" y1="388" x2="448" y2="124" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#35D6D0"/>
-      <stop offset=".48" stop-color="#557CF6"/>
-      <stop offset="1" stop-color="#C45CFF"/>
+    <linearGradient id="orbit" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6FB0FF"/>
+      <stop offset=".5" stop-color="#478DFF"/>
+      <stop offset="1" stop-color="#2574EF"/>
     </linearGradient>
   </defs>
   <circle cx="256" cy="256" r="205" fill="none" stroke="url(#orbit)" stroke-width="54" transform="rotate(-30 256 256)"/>
