@@ -42,7 +42,10 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $version = $tag -replace '^[vV]', ''
           $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $lockVersion = (Get-Content package-lock.json -Raw | ConvertFrom-Json).version
+          $lockVersion = node -p "require('./package-lock.json').version"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not read the package-lock.json version."
+          }
           $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $cargoVersion = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
           if ($packageVersion -ne $version -or $lockVersion -ne $version -or $tauriVersion -ne $version -or $cargoVersion -ne $version) {
