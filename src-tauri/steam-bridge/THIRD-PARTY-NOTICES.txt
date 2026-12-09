@@ -1,0 +1,26 @@
+THIRD-PARTY NOTICES
+
+SteamKit2 3.5.0
+
+SteamKit2 is distributed under the GNU Lesser General Public License, version
+2.1. A copy of the license is included beside the worker. The source is
+available at https://github.com/SteamRE/SteamKit/tree/3.5.0. AOG does not
+modify SteamKit2; it ships as a separate, replaceable .NET assembly used by
+the worker.
+
+Other worker dependencies
+
+The worker also includes the following transitive dependencies:
+
+- protobuf-net 3.4.30 and protobuf-net.Core 3.4.30 are licensed under Apache-2.0.
+- System.Drawing.Common 6.0.0, Microsoft.Win32.SystemEvents 6.0.0, and
+  System.IO.Hashing 10.0.12 are licensed under MIT by the .NET Foundation and
+  contributors.
+- ZstdSharp.Port 0.8.8 is licensed under MIT, copyright (c) 2021 Oleg
+  Stepanischev.
+
+The worker also includes the .NET 8 self-contained runtime. Its license and
+third-party notices are included in the licenses directory. Package sources:
+https://github.com/SteamRE/SteamKit/tree/3.5.0
+https://github.com/dotnet/runtime
+https://github.com/oleg-st/ZstdSharp
