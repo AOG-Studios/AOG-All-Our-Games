@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>AogSteamBridge</AssemblyName>
+    <PublishSingleFile>false</PublishSingleFile>
+    <DebugType>none</DebugType>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="..\icons\icon.ico" Link="aog.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <PackageReference Include="SteamKit2" Version="3.5.0" />
+    <Content Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="licenses\Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-MIT-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-Hashing-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-Runtime-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-Runtime-ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-SystemDrawing-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\DotNet-SystemEvents-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\SteamKit-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="licenses\ZstdSharp-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

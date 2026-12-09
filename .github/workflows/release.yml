@@ -1,0 +1,76 @@
+name: Publish Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Build AOG installer
+        run: npm run tauri build
+
+      - name: Publish installer and release notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag -replace '^[vV]', ''
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $lockVersion = (Get-Content package-lock.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoVersion = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($packageVersion -ne $version -or $lockVersion -ne $version -or $tauriVersion -ne $version -or $cargoVersion -ne $version) {
+            throw "Release tag $tag must match package.json, package-lock.json, tauri.conf.json, and Cargo.toml versions."
+          }
+
+          $escapedVersion = [regex]::Escape($version)
+          $changelog = Get-Content CHANGELOG.txt -Raw
+          $sectionPattern = "(?ms)^##[ \t]+\[?v?$escapedVersion\]?(?:[ \t]+[^\r\n]*)?\r?\n.*?(?=^##[ \t]|\z)"
+          $section = [regex]::Match($changelog, $sectionPattern)
+          if (-not $section.Success) {
+            throw "CHANGELOG.txt must contain a ## $version section before publishing."
+          }
+
+          $notesPath = Join-Path $env:RUNNER_TEMP "aog-release-notes.txt"
+          Set-Content -Path $notesPath -Value $section.Value.Trim() -Encoding utf8
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter "*setup.exe" -File |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $installer) {
+            throw "The Tauri build did not produce an NSIS setup executable."
+          }
+
+          $checksumPath = Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"
+          $checksum = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path $checksumPath -Value "$checksum  $($installer.Name)" -NoNewline -Encoding ascii
+
+          gh release create $tag $installer.FullName CHANGELOG.txt $checksumPath `
+            --title "AOG $tag" `
+            --notes-file $notesPath `
+            --latest

@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "steam-consent",
+  "description": "Allows old Steam consent windows to close",
+  "windows": ["steam-consent"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close"
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AOG",
+  "version": "0.1.0",
+  "identifier": "com.aog.launcher",
+  "build": {
+    "beforeDevCommand": "npm run build:steam-bridge && npm run prepare:legendary && npm run dev",
+    "devUrl": "http://localhost:1423",
+    "beforeBuildCommand": "npm run build:steam-bridge && npm run prepare:legendary && npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "AOG — All Our Games",
+        "width": 1860,
+        "height": 1056,
+        "center": true,
+        "maximized": false,
+        "minWidth": 760,
+        "minHeight": 560,
+        "decorations": false,
+        "backgroundColor": "#101014"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1423 https://video.akamai.steamstatic.com https://*.steamstatic.com; img-src 'self' data: asset: http://asset.localhost https://avatars.steamstatic.com https://avatars.akamai.steamstatic.com https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com https://shared.fastly.steamstatic.com https://cdn.cloudflare.steamstatic.com https://*.steamstatic.com https://steamcdn-a.akamaihd.net https://images.gog.com https://i.ytimg.com; media-src 'self' blob: https://video.akamai.steamstatic.com https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com https://shared.fastly.steamstatic.com https://cdn.cloudflare.steamstatic.com https://*.steamstatic.com https://steamcdn-a.akamaihd.net; frame-src 'self' https://www.youtube-nocookie.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "AOG Studios",
+    "licenseFile": "../LICENSE",
+    "resources": {
+      "steam-bridge/publish/win-x64/": "steam-bridge/",
+      "resources/legendary.exe": "legendary.exe",
+      "resources/legendary-source-0.21.1.zip": "licenses/legendary-source-0.21.1.zip"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/aog-setup-header.bmp",
+        "sidebarImage": "icons/aog-setup-sidebar.bmp",
+        "languages": ["English"]
+      }
+    },
+    "category": "Game",
+    "shortDescription": "Your games, together.",
+    "longDescription": "A local, unified library for your PC games."
+  }
+}
