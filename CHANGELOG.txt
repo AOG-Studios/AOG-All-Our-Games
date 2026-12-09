@@ -1,5 +1,9 @@
 AOG CHANGELOG
 
+## 0.1.1
+- Rebuilt the Windows application and installer with the current blue-gradient icon.
+- Published a versioned release to test in-app update delivery.
+
 ## 0.1.0
 - Refined the unified game library and its navigation.
 - Improved Steam account sign-in and connection handling.
