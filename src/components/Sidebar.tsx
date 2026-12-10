@@ -15,6 +15,7 @@ import {
 } from "../icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { ErrorNotification, Game, LibraryView } from "../types";
+import { useLocalization } from "../lib/localization";
 
 const aogLogo = new URL("../../src-tauri/icons/aog.svg", import.meta.url).href;
 
@@ -37,6 +38,7 @@ interface SidebarProps {
   onForward: () => void;
   onCheckUpdates: () => void;
   onOpenChangelog: () => void;
+  onOpenFeedback: () => void;
   onOpenExternal: () => void;
   onExit: () => void;
   onOverlayOpenChange: (open: boolean) => void;
@@ -44,6 +46,7 @@ interface SidebarProps {
   onDismissAllNotifications: () => void;
   ownedCount: number;
   installedCount: number;
+  showFriendsSidebar: boolean;
 }
 
 interface BookmarkPreferences {
@@ -105,6 +108,7 @@ export function Sidebar({
   onForward,
   onCheckUpdates,
   onOpenChangelog,
+  onOpenFeedback,
   onOpenExternal,
   onExit,
   onOverlayOpenChange,
@@ -112,7 +116,9 @@ export function Sidebar({
   onDismissAllNotifications,
   ownedCount,
   installedCount,
+  showFriendsSidebar,
 }: SidebarProps) {
+  const { translate } = useLocalization();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [bookmarkPreferencesRead] = useState(readBookmarkPreferences);
@@ -303,7 +309,7 @@ export function Sidebar({
 
   return (
     <aside
-      className={`sidebar${showLibraryAmbient ? " sidebar--library-ambient" : ""}`}
+      className={`sidebar${showLibraryAmbient ? " sidebar--library-ambient" : ""}${showFriendsSidebar ? "" : " sidebar--friends-hidden"}`}
       onMouseDown={onWindowDrag}
     >
       <div className="sidebar__brand-row">
@@ -319,15 +325,14 @@ export function Sidebar({
             <img className="sidebar__brand-logo" src={aogLogo} alt="" draggable={false} />
           </button>
           {settingsMenuOpen && (
-            <div className="sidebar__settings-menu" role="menu" aria-label="Settings">
+            <div className="sidebar__settings-menu" role="menu" aria-label={translate("settings")}>
               <button role="menuitem" onClick={() => { onSyncIntegrations(); setSettingsMenuOpen(false); }}>Sync integrations</button>
               <div className="sidebar__menu-divider" />
-              <button role="menuitem" onClick={() => { onOpenSettings(); setSettingsMenuOpen(false); }}>Settings</button>
-              <button role="menuitem" onClick={() => { onOpenExternal(); setSettingsMenuOpen(false); }}>Share feedback <ExternalLink size={13} className="sidebar__external" /></button>
+              <button role="menuitem" onClick={() => { onOpenSettings(); setSettingsMenuOpen(false); }}>{translate("settings")}</button>
+              <button role="menuitem" onClick={() => { onOpenFeedback(); setSettingsMenuOpen(false); }}>{translate("shareFeedback")} <ExternalLink size={13} className="sidebar__external" /></button>
               <button role="menuitem" onClick={() => { onOpenExternal(); setSettingsMenuOpen(false); }}>Get support <ExternalLink size={13} className="sidebar__external" /></button>
               <div className="sidebar__menu-divider" />
-              <button role="menuitem" onClick={() => { onOpenChangelog(); setSettingsMenuOpen(false); }}>What&apos;s new</button>
-              <button role="menuitem" onClick={() => { onOpenChangelog(); setSettingsMenuOpen(false); }}>Changelog</button>
+              <button role="menuitem" onClick={() => { onOpenChangelog(); setSettingsMenuOpen(false); }}>{translate("whatsNew")}</button>
               <div className="sidebar__menu-divider" />
               <button role="menuitem" onClick={() => { onCheckUpdates(); setSettingsMenuOpen(false); }}>Check for updates</button>
               <div className="sidebar__menu-divider" />
@@ -349,7 +354,7 @@ export function Sidebar({
             <button
               className="sidebar__notification"
               onClick={() => setNotificationsOpen((open) => !open)}
-              aria-label="Notifications"
+              aria-label={translate("notifications")}
               aria-expanded={notificationsOpen}
             >
               <Bell size={17} strokeWidth={1.8} />
@@ -358,7 +363,7 @@ export function Sidebar({
             {notificationsOpen && (
               <div className="sidebar__notification-panel" role="status">
                 <div className="sidebar__notification-heading">
-                  <strong>Notifications</strong>
+                  <strong>{translate("notifications")}</strong>
                   <button disabled={!notifications.length} onClick={() => { onDismissAllNotifications(); setNotificationsOpen(false); }}>Clear all</button>
                 </div>
                 {notifications.length ? (
@@ -406,33 +411,33 @@ export function Sidebar({
               onClick={() => onNavigate("Discover")}
             >
               <ShoppingBag size={16} strokeWidth={2} fill="currentColor" />
-              <span>Store</span>
+              <span>{translate("store")}</span>
             </button>
             <button className="nav-item" onClick={onSearch}>
               <Search size={17} strokeWidth={2} />
-              <span>Search</span>
+              <span>{translate("search")}</span>
             </button>
             <button className={`nav-item${!selectedBookmarkActive && activeView === "Recently Played" ? " nav-item--active" : ""}`} onClick={() => onNavigate("Recently Played")}>
-              <CalendarDays size={17} strokeWidth={1.8} /><span>Recent</span>
+              <CalendarDays size={17} strokeWidth={1.8} /><span>{translate("recentlyPlayed")}</span>
             </button>
           </nav>
         </div>
 
         <div className="sidebar__section">
           <div className="sidebar__caption">GAMES</div>
-          <nav className="sidebar__nav" aria-label="Games">
+          <nav className="sidebar__nav" aria-label={translate("games")}>
             <button
               className={`nav-item${activeView !== "Discover" ? " nav-item--active" : ""}`}
               data-primary-nav="library"
-              aria-label={`Library, ${ownedCount} games`}
+              aria-label={`${translate("library")}, ${ownedCount} ${translate("games").toLocaleLowerCase()}`}
               aria-current={activeView !== "Discover" ? "page" : undefined}
               onClick={() => onNavigate("All Games")}
             >
               <Grid2X2 size={17} />
-              <span>Library</span><span className="nav-item__count" aria-hidden="true">{ownedCount}</span>
+              <span>{translate("library")}</span><span className="nav-item__count" aria-hidden="true">{ownedCount}</span>
             </button>
             <button className={`nav-item${!selectedBookmarkActive && activeView === "Installed Games" ? " nav-item--active" : ""}`} onClick={() => onNavigate("Installed Games")}>
-              <PanelsTopLeft size={17} strokeWidth={1.8} /><span>Installed</span><span className="nav-item__count">{installedCount}</span>
+              <PanelsTopLeft size={17} strokeWidth={1.8} /><span>{translate("installed")}</span><span className="nav-item__count">{installedCount}</span>
             </button>
             {["Epic Games", "Steam"].map((platform) => (
               <button

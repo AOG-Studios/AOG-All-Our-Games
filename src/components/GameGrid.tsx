@@ -1,9 +1,10 @@
-import { ChevronDown, Clock3, Download, Gamepad2, Monitor, Play, Tag, Trophy } from "../icons";
+import { Bookmark, ChevronDown, Clock3, Download, ExternalLink, Gamepad2, Monitor, Play, Tag, Trophy } from "../icons";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { EpicMark } from "./Sidebar";
 import { RatingStars } from "./RatingStars";
 import { SteamMark } from "./SteamMark";
 import { getCachedGameArtwork, getGameArtwork, isDesktop } from "../lib/desktop";
+import { useLocalization } from "../lib/localization";
 import type { Game } from "../types";
 
 interface GameGridProps {
@@ -14,11 +15,16 @@ interface GameGridProps {
   cardFields: GameCardFields;
   listFields: ListViewFields;
   listRowHeight: number;
+  hiddenGameIds: string[];
   groupBy: GameGrouping;
   metricsByGame: Record<string, GameSortMetrics>;
   runningIds: string[];
   onSelect: (game: Game) => void;
   onLaunch: (game: Game) => void | Promise<void>;
+  onFavorite: (game: Game) => void | Promise<boolean>;
+  onHide: (game: Game, hidden: boolean) => void;
+  onUninstall: (game: Game) => void | Promise<void>;
+  onOpenStorePage: (game: Game) => void | Promise<void>;
   onRate: (game: Game, rating: number | null) => void | Promise<void>;
   onError: (message: string) => void;
 }
@@ -342,26 +348,19 @@ function GameArtwork({
 }
 
 function GamePlatformMark({ platform }: { platform: string }) {
-  const normalizedPlatform = platform.trim().toLowerCase();
-  if (normalizedPlatform === "steam") return <SteamMark />;
-  if (normalizedPlatform === "epic games" || normalizedPlatform === "epic") return <EpicMark />;
+  const platformKind = gamePlatformKind(platform);
+  if (platformKind === "steam") return <SteamMark />;
+  if (platformKind === "epic") return <EpicMark />;
   return <Gamepad2 size={17} strokeWidth={2} aria-hidden="true" />;
 }
 
-function GamePlatformBadge({ platform }: { platform: string }) {
-  const normalizedPlatform = platform.trim().toLowerCase();
-  const platformClass = normalizedPlatform === "steam"
-    ? "steam"
-    : normalizedPlatform === "epic games" || normalizedPlatform === "epic"
-      ? "epic"
-      : null;
-  if (!platformClass) return null;
-
-  return (
-    <span className={`game-card__platform-badge game-card__platform-badge--${platformClass}`} aria-hidden="true">
-      <GamePlatformMark platform={platform} />
-    </span>
-  );
+function gamePlatformKind(platform: string): "steam" | "epic" | null {
+  const normalizedPlatform = platform.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (normalizedPlatform === "steam") return "steam";
+  if (normalizedPlatform === "epic" || normalizedPlatform === "epic games" || normalizedPlatform === "epic games store") {
+    return "epic";
+  }
+  return null;
 }
 
 function groupLabelFor(game: Game, groupBy: GameGrouping, metrics: GameSortMetrics): string {
@@ -411,6 +410,188 @@ const emptyGameSortMetrics: GameSortMetrics = {
   playtimeMinutes: null,
 };
 
+function MoreIcon() {
+  return (
+    <svg viewBox="0 0 256 256" width="18" height="18" aria-hidden="true" fill="currentColor">
+      <circle cx="52" cy="128" r="15" />
+      <circle cx="128" cy="128" r="15" />
+      <circle cx="204" cy="128" r="15" />
+    </svg>
+  );
+}
+
+interface GameCardProps {
+  game: Game;
+  eager: boolean;
+  artworkEnabled: boolean;
+  cardFields: GameCardFields;
+  metrics: GameSortMetrics | undefined;
+  isHidden: boolean;
+  isRunning: boolean;
+  onSelect: (game: Game) => void;
+  onLaunch: (game: Game) => void | Promise<void>;
+  onFavorite: (game: Game) => void | Promise<boolean>;
+  onHide: (game: Game, hidden: boolean) => void;
+  onUninstall: (game: Game) => void | Promise<void>;
+  onOpenStorePage: (game: Game) => void | Promise<void>;
+  onError: (message: string) => void;
+}
+
+function GameCard({
+  game,
+  eager,
+  artworkEnabled,
+  cardFields,
+  metrics,
+  isHidden,
+  isRunning,
+  onSelect,
+  onLaunch,
+  onFavorite,
+  onHide,
+  onUninstall,
+  onOpenStorePage,
+  onError,
+}: GameCardProps) {
+  const { translate } = useLocalization();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const hasLauncherAction = Boolean(game.appId?.trim()) &&
+    (game.platform === "Steam" || game.platform === "Epic Games");
+  const canActivate = hasLauncherAction || Boolean(game.executable?.trim());
+  const canOpenStorePage = game.platform === "Steam" && Boolean(game.appId?.trim() && /^\d+$/.test(game.appId.trim()));
+  const canUninstall = Boolean(game.installPath) &&
+    ((game.platform === "Steam" && Boolean(game.appId?.trim() && /^\d+$/.test(game.appId.trim()))) ||
+      game.platform === "Epic Games");
+  const actionLabel = !game.installPath && hasLauncherAction ? "Install" : "Play";
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !actionsRef.current?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  return (
+    <article
+      className={`game-card${menuOpen ? " game-card--menu-open" : ""}`}
+      onMouseLeave={() => setMenuOpen(false)}
+    >
+      <div className="game-card__media">
+        <button className="game-card__open" onClick={() => onSelect(game)} aria-label={`View ${game.title}`}>
+          <span className="game-card__art" id={`game-art-${game.id}`}>
+            <GameArtwork
+              game={game}
+              artworkEnabled={artworkEnabled}
+              onError={onError}
+              eager={eager}
+            />
+          </span>
+        </button>
+        <div className="game-card__controls" ref={actionsRef}>
+          <button
+            type="button"
+            className={`game-card__action game-card__favorite${game.isFavorite ? " is-active" : ""}`}
+            onClick={() => { void onFavorite(game); }}
+            aria-label={game.isFavorite ? `Remove ${game.title} from bookmarks` : `Bookmark ${game.title}`}
+            aria-pressed={game.isFavorite}
+            title={game.isFavorite ? "Remove bookmark" : "Bookmark"}
+          >
+            <Bookmark size={18} fill={game.isFavorite ? "currentColor" : "none"} />
+          </button>
+          <button
+            type="button"
+            className="game-card__action game-card__more"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label={`More options for ${game.title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            title="More options"
+          >
+            <MoreIcon />
+          </button>
+          {menuOpen && (
+            <div className="game-card__menu game-menu" role="menu" aria-label={`${game.title} options`}>
+              {canOpenStorePage && (
+                <button role="menuitem" onClick={() => { setMenuOpen(false); void onOpenStorePage(game); }}>
+                  <span>Go to store page</span><ExternalLink size={14} />
+                </button>
+              )}
+              <button role="menuitem" onClick={() => { setMenuOpen(false); void onFavorite(game); }}>
+                {game.isFavorite ? "Remove from bookmarks" : "Add to bookmarks"}
+              </button>
+              {(canOpenStorePage || canActivate || game.installPath) && <div className="game-card__menu-divider" />}
+              {canActivate && (
+                <button role="menuitem" disabled={isRunning} onClick={() => { setMenuOpen(false); void onLaunch(game); }}>
+                  {isRunning ? "Playing" : actionLabel}
+                </button>
+              )}
+              {game.installPath && (
+                <button role="menuitem" onClick={() => { setMenuOpen(false); onSelect(game); }}>
+                  Manage
+                </button>
+              )}
+              {canUninstall && (
+                <button
+                  className="game-card__menu-uninstall"
+                  role="menuitem"
+                  disabled={isRunning}
+                  onClick={() => { setMenuOpen(false); void onUninstall(game); }}
+                >
+                  Uninstall
+                </button>
+              )}
+              <div className="game-card__menu-divider" />
+              <button role="menuitem" onClick={() => { setMenuOpen(false); onHide(game, !isHidden); }}>
+                {isHidden ? "Unhide from library" : "Hide from library"}
+              </button>
+            </div>
+          )}
+        </div>
+        {canActivate && (
+          <button
+            type="button"
+            className={`game-card__primary${actionLabel === "Install" ? " game-card__primary--install" : ""}`}
+            onClick={() => { void onLaunch(game); }}
+            disabled={isRunning}
+            aria-label={isRunning ? `${game.title} is running` : `${actionLabel} ${game.title}`}
+          >
+            {actionLabel === "Install"
+              ? <><Download size={15} />{translate("install")}</>
+              : <><Play size={15} fill="currentColor" />{translate("play")}</>}
+          </button>
+        )}
+      </div>
+      <button className="game-card__title game-card__title-open" onClick={() => onSelect(game)} aria-label={`View ${game.title}`}>
+        {game.title}
+      </button>
+      <span className="game-card__platform">
+        {game.platform}{cardFields.additionalData && game.genres[0] ? ` · ${game.genres[0]}` : ""}
+      </span>
+      {cardFields.rating && (
+        <span className="game-card__extra">{game.rating == null ? "Not rated" : `Rating: ${game.rating}/5`}</span>
+      )}
+      {cardFields.status && (
+        <span className="game-card__extra">{game.installPath ? "Installed" : "Not installed"}</span>
+      )}
+      {cardFields.additionalData && metrics?.criticScore != null && (
+        <span className="game-card__extra">Critics: {metrics.criticScore}/100</span>
+      )}
+    </article>
+  );
+}
+
 export function GameGrid({
   games,
   density,
@@ -419,14 +600,20 @@ export function GameGrid({
   cardFields,
   listFields,
   listRowHeight,
+  hiddenGameIds,
   groupBy,
   metricsByGame,
   runningIds,
   onSelect,
   onLaunch,
+  onFavorite,
+  onHide,
+  onUninstall,
+  onOpenStorePage,
   onRate,
   onError,
 }: GameGridProps) {
+  const { translate } = useLocalization();
   const groupedGames = groupBy === "none"
     ? null
     : games.reduce<Array<{ label: string; games: Game[] }>>((groups, game) => {
@@ -441,34 +628,24 @@ export function GameGrid({
   const eagerArtworkGameIds = new Set(games.slice(0, 8).map((game) => game.id));
 
   const renderGame = (game: Game) => {
-    const metrics = metricsByGame[game.id];
     return (
-      <article className="game-card" key={game.id}>
-        <button className="game-card__open" onClick={() => onSelect(game)} aria-label={`View ${game.title}`}>
-          <span className="game-card__art" id={`game-art-${game.id}`}>
-            <GameArtwork
-              game={game}
-              artworkEnabled={artworkEnabled}
-              onError={onError}
-              eager={eagerArtworkGameIds.has(game.id)}
-            />
-            <GamePlatformBadge platform={game.platform} />
-          </span>
-          <span className="game-card__title">{game.title}</span>
-          <span className="game-card__platform">
-            {game.platform}{cardFields.additionalData && game.genres[0] ? ` · ${game.genres[0]}` : ""}
-          </span>
-          {cardFields.rating && (
-            <span className="game-card__extra">{game.rating == null ? "Not rated" : `Rating: ${game.rating}/5`}</span>
-          )}
-          {cardFields.status && (
-            <span className="game-card__extra">{game.installPath ? "Installed" : "Not installed"}</span>
-          )}
-          {cardFields.additionalData && metrics?.criticScore != null && (
-            <span className="game-card__extra">Critics: {metrics.criticScore}/100</span>
-          )}
-        </button>
-      </article>
+      <GameCard
+        key={game.id}
+        game={game}
+        eager={eagerArtworkGameIds.has(game.id)}
+        artworkEnabled={artworkEnabled}
+        cardFields={cardFields}
+        metrics={metricsByGame[game.id]}
+        isHidden={hiddenGameIds.includes(game.id)}
+        isRunning={runningIds.includes(game.id)}
+        onSelect={onSelect}
+        onLaunch={onLaunch}
+        onFavorite={onFavorite}
+        onHide={onHide}
+        onUninstall={onUninstall}
+        onOpenStorePage={onOpenStorePage}
+        onError={onError}
+      />
     );
   };
 
@@ -521,7 +698,7 @@ export function GameGrid({
                         {!isRunning && (
                           <button
                             className="game-list__play"
-                            aria-label={`Play ${game.title}`}
+                            aria-label={`${translate("play")} ${game.title}`}
                             onClick={(event) => {
                               event.stopPropagation();
                               void onLaunch(game);
@@ -534,7 +711,7 @@ export function GameGrid({
                     ) : (
                       <button
                         className="game-list__play game-list__install"
-                        aria-label={`Install ${game.title}`}
+                        aria-label={`${translate("install")} ${game.title}`}
                         onClick={(event) => {
                           event.stopPropagation();
                           void onLaunch(game);

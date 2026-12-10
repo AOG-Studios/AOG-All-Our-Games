@@ -1,44 +1,38 @@
-AOG - All Our Games
+AOG - ALL OUR GAMES
+===================
 
-Open-source Windows desktop game library built with Tauri, React, TypeScript,
-Rust, and SQLite.
+A local-first gaming launcher for Windows.
 
-DEVELOPMENT
+AOG brings supported Steam and Epic Games titles together in one desktop
+library. Find games, bookmark favorites, check play history, and launch or
+install games through their original launcher.
 
-Requirements: Node.js, Rust MSVC toolchain, .NET 8 SDK, and Microsoft WebView2
-Runtime.
+YOUR LIBRARY
+------------
 
-    npm install
-    npm run tauri dev
+  - One place to browse supported Steam and Epic Games titles
+  - Installed game detection and launcher-based play or install actions
+  - Bookmarks, search, filters, and game details
+  - Uninstall requests handled by Steam or Epic Games, never by deleting game
+    files directly from AOG
 
-Create a Windows app bundle:
+PRIVACY
+-------
 
-    npm run tauri build
+Your library and preferences stay on your PC. Linked account tokens are stored
+in Windows Credential Manager. AOG does not need your store password.
 
-PUBLISHING AN UPDATE
+ABOUT THIS PREVIEW
+------------------
 
-The Windows updater reads public releases from
-AOG-Studios/AOG-All-Our-Games. To publish one:
+AOG is actively being improved. Use the Feedback button in the app to report an
+issue or suggest an improvement.
 
-1. Keep versions in package.json, package-lock.json, src-tauri/Cargo.toml, and
-   src-tauri/tauri.conf.json identical.
-2. Add a matching "## x.y.z" section to CHANGELOG.txt.
-3. Push a tag named vx.y.z.
-
-The release workflow builds the NSIS installer and AOG executable, then attaches
-both with version-specific release notes, CHANGELOG.txt, and SHA-256 checksums.
-The app checks for releases at startup and from the AOG menu.
-Installing a published update verifies GitHub's SHA-256 asset digest, runs the
-setup, and reopens AOG.
-
-For local Epic sign-in, set AOG_EPIC_CLIENT_ID and AOG_EPIC_CLIENT_SECRET in
-the ignored .env.local file. Never commit credentials.
-
-The local library database is library.sqlite in the AOG application data
-folder. Steam and Epic refresh tokens are stored in Windows Credential Manager.
+The formatted introduction, centered AOG logo, and platform badges are in
+README.md.
 
 LICENSE
+-------
 
-AOG's original code is licensed under the MIT License in LICENSE. Bundled
-third-party components retain their own licenses and notices; see
-THIRD_PARTY_NOTICES.txt and src-tauri/steam-bridge/THIRD-PARTY-NOTICES.txt.
+AOG's original code is licensed under the MIT License. Third-party components
+retain their own licenses and notices.

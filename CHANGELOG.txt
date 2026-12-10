@@ -1,8 +1,19 @@
 AOG CHANGELOG
 
-## 0.1.1
-- Rebuilt the Windows application and installer with the current blue-gradient icon.
-- Published a versioned release to test in-app update delivery.
+## 0.2.0
+
+### Library and integrations
+- Track recently played games and play sessions for Epic Games titles, including Fortnite process-name variants.
+- Show Epic game artwork in recent-played views when no saved cover is available.
+- Add uninstall handoff actions for supported Steam and Epic Games installations.
+- Keep each game's Play action disabled while that game is starting or running.
+
+### Interface
+- Add a 32-language selector and translations for primary navigation, key settings controls, and library empty states; save the selection across launches and windows.
+- Add system-tray behavior for minimizing the window, closing AOG, or minimizing after launching a game. Restore AOG from the tray icon or menu.
+- Improve library card bookmarks, game action menus, hover transitions, and grid/list switching; remove platform artwork badges from covers.
+- Reflow notifications when the friends sidebar is hidden, correct dropdown direction, and improve the version/What's New information.
+- Route feedback to GitHub Issues and improve user-facing README content.
 
 ## 0.1.0
 - Refined the unified game library and its navigation.

@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Bookmark, CalendarDays, ChevronRight, Clock3, Do
 import type Hls from "hls.js";
 import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { getEpicGameDetails, getGameArtwork } from "../lib/desktop";
+import { useLocalization } from "../lib/localization";
 import type { EpicGameDetails, Game, GameMetadata, SteamAchievement, SteamGameDetails } from "../types";
 import { GameEditDialog, type GameEditDefaults, type GameMediaDefaults } from "./GameEditDialog";
 import { RatingStars } from "./RatingStars";
@@ -18,6 +19,7 @@ interface GameDetailProps {
   onForward: () => void;
   canForward: boolean;
   onPlay: (game: Game) => void;
+  onUninstall: (game: Game) => void | Promise<void>;
   onFavorite: (game: Game) => void;
   onOpenEditor: (game: Game, isHidden: boolean, defaults: GameEditDefaults, mediaDefaults: GameMediaDefaults, initialRating?: number) => void;
   onSaveEdits: (metadata: GameMetadata, isHidden: boolean) => Promise<void>;
@@ -254,6 +256,7 @@ export function GameDetail({
   onForward,
   canForward,
   onPlay,
+  onUninstall,
   onFavorite,
   onOpenEditor,
   onSaveEdits,
@@ -269,6 +272,7 @@ export function GameDetail({
   steamAccountName,
   epicAccountName,
 }: GameDetailProps) {
+  const { translate } = useLocalization();
   const [menuOpen, setMenuOpen] = useState(false);
   const [installationMenuOpen, setInstallationMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -683,7 +687,7 @@ export function GameDetail({
             <div className="detail-play-action__controls">
               <button className="play-button" onClick={() => onPlay(game)} disabled={isRunning}>
                 {game.installPath ? <Play size={16} fill="currentColor" /> : <Download size={16} />}
-                {game.installPath ? "Play" : "Install"}
+                {game.installPath ? translate("play") : translate("install")}
               </button>
               <div className="game-menu-wrap" ref={menuRef}>
                 <button
@@ -713,6 +717,23 @@ export function GameDetail({
                         <div className="game-menu game-menu--submenu" role="menu">
                           <button role="menuitem" disabled={!game.installPath} onClick={() => { onOpenFolder(game); setMenuOpen(false); setInstallationMenuOpen(false); }}>Open install folder</button>
                           <button role="menuitem" disabled={!game.installPath} onClick={() => { onCopyPath(game); setMenuOpen(false); setInstallationMenuOpen(false); }}>Copy install location</button>
+                          {game.installPath && (game.platform === "Steam" || game.platform === "Epic Games") && (
+                            <>
+                              <div className="game-card__menu-divider" />
+                              <button
+                                className="game-card__menu-uninstall"
+                                role="menuitem"
+                                disabled={isRunning}
+                                onClick={() => {
+                                  setMenuOpen(false);
+                                  setInstallationMenuOpen(false);
+                                  void onUninstall(game);
+                                }}
+                              >
+                                Uninstall
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>

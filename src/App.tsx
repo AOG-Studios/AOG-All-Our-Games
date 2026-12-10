@@ -29,7 +29,16 @@ import {
   type ListViewFields,
 } from "./components/GameGrid";
 import { SettingsDialog, type SettingsSection } from "./components/SettingsDialog";
-import { applyScrollSpeed, readGameLaunchBehavior, readInterfaceNumber, type GameLaunchBehavior } from "./lib/interfaceSettings";
+import {
+  applyScrollSpeed,
+  readGameLaunchBehavior,
+  readInterfaceNumber,
+  readWindowCloseBehavior,
+  readWindowMinimizeBehavior,
+  type GameLaunchBehavior,
+  type WindowCloseBehavior,
+  type WindowMinimizeBehavior,
+} from "./lib/interfaceSettings";
 import type { GameEditDefaults, GameMediaDefaults } from "./components/GameEditDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SteamFriendsToggle, WindowControls } from "./components/WindowControls";
@@ -56,16 +65,19 @@ import {
   checkForAogUpdates,
   installAogUpdate,
   openGameFolder,
+  openSteamStorePage,
   scanLibrary,
   saveGameMetadata,
   setAutoStart as setAutoStartInSystem,
   syncSteam,
   syncEpic,
   toggleFavorite,
+  uninstallGame as uninstallInstalledGame,
 } from "./lib/desktop";
 import { initialLibraryView, isStartingPage, readStartingPage, type StartingPage } from "./lib/startingPage";
 import type { ErrorNotification, Game, GameMetadata, LibraryView, ScanSummary, SteamGameDetails, SteamGameDetailsProgress, UpdateDownloadProgress, UpdateInfo } from "./types";
 import { getErrorCode, safeErrorMessage } from "./lib/errorCodes";
+import { useLocalization } from "./lib/localization";
 import localChangelog from "../CHANGELOG.txt?raw";
 
 type SortOrder =
@@ -341,7 +353,7 @@ function recentArtworkSource(game: Game): string | null {
     return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`;
   }
 
-  return game.iconImage?.trim() || null;
+  return game.platform === "Epic Games" ? null : game.iconImage?.trim() || null;
 }
 
 function storedDensity(): number {
@@ -423,7 +435,10 @@ function storedStringArray(key: string): string[] {
   }
 }
 
+const GAME_START_DETECTION_TIMEOUT_MS = 180_000;
+
 export default function App() {
+  const { translate } = useLocalization();
   const [games, setGames] = useState<Game[]>([]);
   const [steamAccountId, setSteamAccountId] = useState<string | null>(null);
   const [steamAccountName, setSteamAccountName] = useState<string | null>(null);
@@ -431,6 +446,8 @@ export default function App() {
   const [showFriendsSidebar, setShowFriendsSidebar] = useState(() => storedBoolean("aog-show-friends-sidebar", true));
   const [scrollSpeed, setScrollSpeed] = useState(() => readInterfaceNumber("aog-scroll-speed", 1.5, 0.5, 3));
   const [uiZoom, setUiZoom] = useState(() => readInterfaceNumber("aog-ui-zoom", 100, 80, 120));
+  const [windowMinimizeBehavior, setWindowMinimizeBehavior] = useState<WindowMinimizeBehavior>(readWindowMinimizeBehavior);
+  const [windowCloseBehavior, setWindowCloseBehavior] = useState<WindowCloseBehavior>(readWindowCloseBehavior);
   const [gameLaunchBehavior, setGameLaunchBehavior] = useState<GameLaunchBehavior>(readGameLaunchBehavior);
   const [epicAccountId, setEpicAccountId] = useState<string | null>(null);
   const [epicAccountName, setEpicAccountName] = useState<string | null>(null);
@@ -481,6 +498,7 @@ export default function App() {
   const updateCheckStarted = useRef(false);
   const [errorNotifications, setErrorNotifications] = useState<ErrorNotification[]>([]);
   const notificationSequence = useRef(0);
+  const forceExitOnClose = useRef(false);
   const setErrorMessage = useCallback((message: string) => {
     const normalized = message.trim().toLowerCase();
     if (
@@ -504,6 +522,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState("");
   const [scanSummary, setScanSummary] = useState<ScanSummary | null>(null);
   const [runningIds, setRunningIds] = useState<string[]>([]);
+  const pendingGameStarts = useRef(new Map<string, number>());
   const steamGameDetailsCache = useRef<Record<string, CachedSteamGameDetails> | null>(null);
   if (steamGameDetailsCache.current === null) {
     steamGameDetailsCache.current = readSteamGameDetailsCache();
@@ -551,6 +570,31 @@ export default function App() {
   const optionsMenuRef = useRef<HTMLDivElement>(null);
   const settingsWindowOpening = useRef(false);
   const gameEditWindowOpenings = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWindow().onCloseRequested((event) => {
+      if (forceExitOnClose.current || readWindowCloseBehavior() !== "tray") return;
+      event.preventDefault();
+      void getCurrentWindow().hide().catch((error: unknown) => {
+        setErrorMessage(`Could not minimize AOG to the system tray: ${String(error)}`);
+      });
+    }).then((stop) => {
+      if (active) {
+        unlisten = stop;
+      } else {
+        stop();
+      }
+    }).catch((error: unknown) => {
+      if (active) setErrorMessage(`Could not monitor window close requests: ${String(error)}`);
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [setErrorMessage]);
 
   useEffect(() => {
     if (!isDesktop || updateCheckStarted.current) return;
@@ -760,9 +804,15 @@ export default function App() {
           break;
         }
         case "aog-game-launch-behavior":
-          if (payload.value === "none" || payload.value === "minimize") {
+          if (payload.value === "none" || payload.value === "minimize" || payload.value === "tray") {
             setGameLaunchBehavior(payload.value);
           }
+          break;
+        case "aog-window-minimize-behavior":
+          setWindowMinimizeBehavior(payload.value === "tray" ? "tray" : "taskbar");
+          break;
+        case "aog-window-close-behavior":
+          setWindowCloseBehavior(payload.value === "tray" ? "tray" : "exit");
           break;
         case "aog-bookmarks-imported":
           void refresh().catch((error: unknown) => {
@@ -936,12 +986,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isDesktop || !selectedGame) return;
+    if (!isDesktop || (!selectedGameId && runningIds.length === 0)) return;
     let active = true;
     const updateRunning = async () => {
       try {
-        const running = await isGameRunning(selectedGame.id);
-        if (active) setRunningIds(running ? [selectedGame.id] : []);
+        const gameIds = [...new Set([...runningIds, ...(selectedGameId ? [selectedGameId] : [])])];
+        const statuses = await Promise.all(
+          gameIds.map(async (id) => ({ id, running: await isGameRunning(id) })),
+        );
+        if (!active) return;
+
+        const now = Date.now();
+        const nextRunningIds = new Set(runningIds);
+        for (const { id, running } of statuses) {
+          const startedAt = pendingGameStarts.current.get(id);
+          if (running) {
+            nextRunningIds.add(id);
+            pendingGameStarts.current.delete(id);
+            if (launchingSteamGameId.current === id) {
+              launchingSteamGameId.current = null;
+              setToastMessage((current) => current === steamLaunchBannerMessage ? "" : current);
+            }
+          } else if (
+            startedAt !== undefined &&
+            now - startedAt < GAME_START_DETECTION_TIMEOUT_MS
+          ) {
+            nextRunningIds.add(id);
+          } else {
+            nextRunningIds.delete(id);
+            pendingGameStarts.current.delete(id);
+            if (launchingSteamGameId.current === id) {
+              launchingSteamGameId.current = null;
+              setToastMessage((current) => current === steamLaunchBannerMessage ? "" : current);
+            }
+          }
+        }
+
+        const nextIds = [...nextRunningIds];
+        if (nextIds.length !== runningIds.length || nextIds.some((id, index) => id !== runningIds[index])) {
+          setRunningIds(nextIds);
+        }
       } catch (error) {
         if (active) setErrorMessage(error instanceof Error ? error.message : String(error));
       }
@@ -952,7 +1036,7 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [selectedGame]);
+  }, [isDesktop, selectedGameId, runningIds]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -1148,6 +1232,7 @@ export default function App() {
     });
     return result;
   }, [activeView, gameMetrics, games, genreFilters, hiddenGameIds, operatingSystemFilters, platformFilters, search, showHiddenOnly, showInstalledOnly, showNoTagsOnly, showNotInstalledOnly, showSteamSubscriptions, sortOrder]);
+  const hasBookmarks = games.some((game) => game.isFavorite);
 
   const libraryBackdropArtwork = useMemo(() => {
     if (!artworkEnabled) return [];
@@ -1262,6 +1347,60 @@ export default function App() {
       else setShowHiddenOnly(false);
     }
   };
+  const setGameHidden = (game: Game, hidden: boolean) => {
+    const currentlyHidden = hiddenGameIds.includes(game.id);
+    if (currentlyHidden === hidden) return;
+
+    const next = hidden
+      ? [...new Set([...hiddenGameIds, game.id])]
+      : hiddenGameIds.filter((id) => id !== game.id);
+    try {
+      localStorage.setItem("aog-hidden-games", JSON.stringify(next));
+    } catch (error) {
+      setErrorMessage(`Could not save hidden games: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+
+    setHiddenGameIds(next);
+    if (hidden) setSelectedGame((current) => current?.id === game.id ? null : current);
+    else setShowHiddenOnly(false);
+  };
+  const openGameStorePage = async (game: Game) => {
+    if (game.platform !== "Steam" || !game.appId || !/^\d+$/.test(game.appId.trim())) return;
+    try {
+      if (isDesktop) {
+        await openSteamStorePage(game.appId);
+      } else {
+        const storeWindow = window.open(`https://store.steampowered.com/app/${encodeURIComponent(game.appId.trim())}/`, "_blank");
+        if (!storeWindow) {
+          setErrorMessage("The Steam store page could not be opened. Allow pop-ups and try again.");
+        } else {
+          storeWindow.opener = null;
+        }
+      }
+    } catch (error) {
+      setErrorMessage(`Could not open the Steam store page: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const uninstallGame = async (game: Game) => {
+    if (!isDesktop) {
+      setErrorMessage("Uninstalling games is available in the AOG desktop app.");
+      return;
+    }
+    if (!game.installPath || !["Steam", "Epic Games"].includes(game.platform)) return;
+
+    const confirmed = window.confirm(
+      `Uninstall ${game.title} using ${game.platform}? The launcher will handle removing the game. AOG will not delete files directly.`,
+    );
+    if (!confirmed) return;
+
+    try {
+      await uninstallInstalledGame(game.id);
+      setToastMessage(`${game.platform} opened its uninstall flow. Scan your library after the uninstall finishes.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
   const rateGame = async (game: Game, rating: number | null) => {
     const metadata: GameMetadata = {
       id: game.id,
@@ -1321,6 +1460,7 @@ export default function App() {
   };
   const playGame = async (game: Game) => {
     const showSteamLaunchBanner = game.platform === "Steam" && Boolean(game.installPath);
+    let launchAccepted = false;
     if (showSteamLaunchBanner) {
       launchingSteamGameId.current = game.id;
       setToastMessage(steamLaunchBannerMessage);
@@ -1339,18 +1479,23 @@ export default function App() {
         : game.platform === "Epic Games"
           ? closeEpicOnGameClose
           : false;
+      if (game.installPath) {
+        pendingGameStarts.current.set(game.id, Date.now());
+        setRunningIds((current) => current.includes(game.id) ? current : [...current, game.id]);
+      }
       await launchGame(game.id, closeClientOnExit);
+      launchAccepted = true;
       if (gameLaunchBehavior === "minimize") {
         await getCurrentWindow().minimize();
+      } else if (gameLaunchBehavior === "tray") {
+        await getCurrentWindow().hide();
       }
       await refresh();
-      const running = await isGameRunning(game.id);
-      setRunningIds(running ? [game.id] : []);
-      if (running && launchingSteamGameId.current === game.id) {
-        launchingSteamGameId.current = null;
-        setToastMessage((current) => current === steamLaunchBannerMessage ? "" : current);
-      }
     } catch (error) {
+      if (!launchAccepted) {
+        pendingGameStarts.current.delete(game.id);
+        setRunningIds((current) => current.filter((id) => id !== game.id));
+      }
       if (launchingSteamGameId.current === game.id) {
         launchingSteamGameId.current = null;
         setToastMessage((current) => current === steamLaunchBannerMessage ? "" : current);
@@ -1521,8 +1666,10 @@ export default function App() {
       return;
     }
     try {
+      forceExitOnClose.current = true;
       await getCurrentWindow().close();
     } catch (error) {
+      forceExitOnClose.current = false;
       setErrorMessage(`AOG could not be closed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
@@ -1624,6 +1771,22 @@ export default function App() {
     }
     setGameLaunchBehavior(value);
   };
+  const changeWindowMinimizeBehavior = (value: WindowMinimizeBehavior) => {
+    try {
+      localStorage.setItem("aog-window-minimize-behavior", value);
+      setWindowMinimizeBehavior(value);
+    } catch (error) {
+      setErrorMessage(`Could not save the window minimize behavior: ${String(error)}`);
+    }
+  };
+  const changeWindowCloseBehavior = (value: WindowCloseBehavior) => {
+    try {
+      localStorage.setItem("aog-window-close-behavior", value);
+      setWindowCloseBehavior(value);
+    } catch (error) {
+      setErrorMessage(`Could not save the window close behavior: ${String(error)}`);
+    }
+  };
   const importSteamLibraryMetadata = async () => {
     const result = await importSteamMetadata();
     const nextHiddenIds = [...new Set([...hiddenGameIds, ...result.hiddenGameIds])];
@@ -1644,7 +1807,7 @@ export default function App() {
           <input
             type="text"
             ref={searchInput}
-            placeholder="Search library"
+            placeholder={translate("search")}
             spellCheck={false}
             value={search}
             onChange={(event) => {
@@ -1799,6 +1962,7 @@ export default function App() {
         favoriteGames={games.filter((game) => game.isFavorite && !hiddenGameIds.includes(game.id))}
         ownedCount={games.length}
         installedCount={games.filter((game) => game.installPath).length}
+        showFriendsSidebar={showFriendsSidebar}
         notifications={errorNotifications}
         onNavigate={navigateToView}
         onOpenGame={setSelectedGame}
@@ -1813,6 +1977,7 @@ export default function App() {
         onForward={() => navigateHistory(viewHistoryIndex + 1)}
         onCheckUpdates={checkForUpdates}
         onOpenChangelog={openChangelog}
+        onOpenFeedback={() => { void openAogFeedbackExternally(); }}
         onOpenExternal={() => { void openAogWebsiteExternally(); }}
         onExit={() => { void exitApplication(); }}
         onOverlayOpenChange={setSidebarOverlayOpen}
@@ -1825,6 +1990,7 @@ export default function App() {
           friendsOpen={steamFriendsOpen}
           onToggleFriends={() => setSteamFriendsOpen((open) => !open)}
           showFriendsSidebar={showFriendsSidebar}
+          minimizeBehavior={windowMinimizeBehavior}
         />
       )}
       <div className={`workspace${selectedGame ? " workspace--detail" : ""}${!selectedGame && activeView === "Installed Games" && layout === "list" ? " workspace--installed-list" : ""}`}>
@@ -1871,6 +2037,7 @@ export default function App() {
             onForward={() => navigateHistory(viewHistoryIndex + 1)}
             canForward={viewHistoryIndex < viewHistory.length - 1}
             onPlay={playGame}
+            onUninstall={uninstallGame}
             onFavorite={toggleGameFavorite}
             onOpenEditor={(game, hidden, defaults, mediaDefaults, initialRating) => {
               void openGameEditWindow(game, hidden, defaults, mediaDefaults, initialRating);
@@ -1901,7 +2068,7 @@ export default function App() {
                   aria-current={activeView !== "Recently Played" && activeView !== "Favorites" && activeView !== "Installed Games" ? "page" : undefined}
                   onClick={navigateToOwnedGames}
                 >
-                  Games
+                  {translate("games")}
                 </button>
                 <button
                   type="button"
@@ -1909,7 +2076,7 @@ export default function App() {
                   aria-current={activeView === "Recently Played" ? "page" : undefined}
                   onClick={() => navigateToView("Recently Played")}
                 >
-                  Recently played
+                  {translate("recentlyPlayed")}
                 </button>
                 <button
                   type="button"
@@ -1917,7 +2084,7 @@ export default function App() {
                   aria-current={activeView === "Favorites" ? "page" : undefined}
                   onClick={() => navigateToView("Favorites")}
                 >
-                  Bookmarks
+                  {translate("bookmarks")}
                 </button>
               </nav>
               <div className="library-toolbar__right">
@@ -2240,11 +2407,16 @@ export default function App() {
                   cardFields={gridCardFields}
                   listFields={listViewFields}
                   listRowHeight={listRowHeight}
+                  hiddenGameIds={hiddenGameIds}
                   groupBy={groupBy}
                   metricsByGame={gameMetrics}
                   runningIds={runningIds}
                   onSelect={setSelectedGame}
                   onLaunch={playGame}
+                  onFavorite={toggleGameFavorite}
+                  onHide={setGameHidden}
+                  onUninstall={uninstallGame}
+                  onOpenStorePage={(game) => { void openGameStorePage(game); }}
                   onRate={rateGame}
                   onError={setErrorMessage}
                 />
@@ -2252,13 +2424,25 @@ export default function App() {
             ) : (
               <div className="empty-state">
                 <div className="empty-state__symbol"><Search size={22} strokeWidth={1.5} /></div>
-                <h2>{search ? "No games match your search" : "Your library is waiting"}</h2>
+                <h2>{search
+                  ? translate("noGamesMatchSearch")
+                  : activeView === "Favorites"
+                    ? hasBookmarks ? translate("noBookmarksMatchFilters") : translate("noBookmarksYet")
+                    : translate("libraryWaiting")}</h2>
                 <p>{search
-                  ? "Try another title or platform."
-                  : isDesktop
-                    ? "AOG looks for games from supported launchers installed on this PC."
-                    : "Open AOG as a desktop app to scan local game installations."}</p>
-                {isDesktop && !search && <button className="secondary-button" onClick={() => void scan()} disabled={isScanning}>{isScanning ? "Scanning…" : "Scan for games"}</button>}
+                  ? translate("tryAnotherTitlePlatform")
+                  : activeView === "Favorites"
+                    ? hasBookmarks
+                      ? "Try adjusting your filters to see your bookmarked games."
+                      : games.length
+                        ? "Bookmark games from your library to find them here."
+                        : isDesktop
+                          ? "Scan for games, then bookmark your favorites here."
+                          : "Open AOG as a desktop app to scan local games, then bookmark your favorites."
+                    : isDesktop
+                      ? "AOG looks for games from supported launchers installed on this PC."
+                      : "Open AOG as a desktop app to scan local game installations."}</p>
+                {isDesktop && !search && (activeView !== "Favorites" || games.length === 0) && <button className="secondary-button" onClick={() => void scan()} disabled={isScanning}>{isScanning ? "Scanning…" : translate("scanForGames")}</button>}
               </div>
             )}
             {scanSummary && !scanSummary.warnings.length && scanSummary.gamesFound === 0 && (
@@ -2288,6 +2472,7 @@ export default function App() {
           onClose={() => setChangelogOpen(false)}
           onCheckUpdates={() => { void checkForUpdates(); }}
           onInstallUpdate={() => { void installAvailableUpdate(); }}
+          onFeedback={() => { void openAogFeedbackExternally(); }}
           updateInfo={updateInfo}
           notes={localChangelog}
           checking={checkingUpdates}
@@ -2315,6 +2500,8 @@ export default function App() {
           showFriendsSidebar={showFriendsSidebar}
           scrollSpeed={scrollSpeed}
           uiZoom={uiZoom}
+          windowMinimizeBehavior={windowMinimizeBehavior}
+          windowCloseBehavior={windowCloseBehavior}
           gameLaunchBehavior={gameLaunchBehavior}
           favoriteGameIds={games.filter((game) => game.isFavorite).map((game) => game.id)}
           onScanOnStartupChange={changeScanOnStartup}
@@ -2326,6 +2513,8 @@ export default function App() {
           onShowFriendsSidebarChange={changeShowFriendsSidebar}
           onScrollSpeedChange={changeScrollSpeed}
           onUiZoomChange={changeUiZoom}
+          onWindowMinimizeBehaviorChange={changeWindowMinimizeBehavior}
+          onWindowCloseBehaviorChange={changeWindowCloseBehavior}
           onGameLaunchBehaviorChange={changeGameLaunchBehavior}
           onImportBookmarks={importBookmarks}
           onImportSteamMetadata={importSteamLibraryMetadata}

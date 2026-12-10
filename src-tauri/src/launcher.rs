@@ -58,6 +58,37 @@ pub fn launch(game: &Game) -> Result<Option<Child>, String> {
     ))
 }
 
+pub fn uninstall(game: &Game) -> Result<(), String> {
+    let install_path = game
+        .install_path
+        .as_deref()
+        .ok_or_else(|| format!("{} is not installed.", game.title))?;
+
+    match game.platform.as_str() {
+        "Steam" => {
+            let app_id = game
+                .app_id
+                .as_deref()
+                .and_then(|value| value.parse::<u32>().ok())
+                .filter(|id| *id > 0)
+                .ok_or_else(|| format!("{} does not have a valid Steam app ID.", game.title))?;
+            open_uri(&format!("steam://uninstall/{app_id}")).map(|_| ())
+        }
+        "Epic Games" => {
+            let uri = crate::detectors::epic_uninstall_uri(install_path)?.ok_or_else(|| {
+                format!(
+                    "Could not find {} in the Epic Games installation registry.",
+                    game.title
+                )
+            })?;
+            open_uri(&uri).map(|_| ())
+        }
+        platform => Err(format!(
+            "Uninstalling games from {platform} is not supported."
+        )),
+    }
+}
+
 fn launch_executable(path: &Path) -> Result<Option<Child>, String> {
     if !path.is_file() {
         return Err(format!(
@@ -346,6 +377,21 @@ pub fn open_directory(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("Could not open {}: {error}", path.display()))
 }
 
+fn known_process_names(game: &Game) -> &'static [&'static str] {
+    let is_fortnite = game.title.trim().eq_ignore_ascii_case("Fortnite")
+        || game.app_id.as_deref().is_some_and(|app_id| {
+            app_id.eq_ignore_ascii_case("Fortnite") || app_id.eq_ignore_ascii_case("FortniteClient")
+        });
+    if game.platform.eq_ignore_ascii_case("Epic Games") && is_fortnite {
+        return &[
+            "fortniteclient-win64-shipping.exe",
+            "fortniteclient-win64-shipping_eac_eos.exe",
+            "fortniteclient-win64-shipping_be.exe",
+        ];
+    }
+    &[]
+}
+
 #[cfg(windows)]
 fn candidate_process_names(game: &Game) -> Result<std::collections::HashSet<String>, String> {
     use std::path::PathBuf;
@@ -356,6 +402,11 @@ fn candidate_process_names(game: &Game) -> Result<std::collections::HashSet<Stri
             candidates.insert(name.to_string_lossy().to_lowercase());
         }
     }
+    candidates.extend(
+        known_process_names(game)
+            .iter()
+            .map(|name| name.to_string()),
+    );
     if !candidates.is_empty() {
         return Ok(candidates);
     }
@@ -366,6 +417,7 @@ fn candidate_process_names(game: &Game) -> Result<std::collections::HashSet<Stri
     if !root.is_dir() {
         return Ok(candidates);
     }
+
     let mut directories = vec![root.clone()];
     let children = std::fs::read_dir(&root)
         .map_err(|error| format!("Could not inspect {}: {error}", root.display()))?;
@@ -441,6 +493,39 @@ fn candidate_process_names(game: &Game) -> Result<std::collections::HashSet<Stri
         candidates.extend(matches_title);
     }
     Ok(candidates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::known_process_names;
+    use crate::games::Game;
+
+    #[test]
+    fn fortnite_process_names_cover_launcher_variants() {
+        let game = Game::new(
+            "Fortnite".to_string(),
+            "Epic Games".to_string(),
+            Some("Fortnite".to_string()),
+            Some("C:\\Games\\Fortnite".to_string()),
+            None,
+        );
+
+        assert!(known_process_names(&game).contains(&"fortniteclient-win64-shipping.exe"));
+        assert!(known_process_names(&game).contains(&"fortniteclient-win64-shipping_eac_eos.exe"));
+    }
+
+    #[test]
+    fn fortnite_process_names_are_not_used_for_other_games() {
+        let game = Game::new(
+            "Rocket League".to_string(),
+            "Epic Games".to_string(),
+            Some("RocketLeague".to_string()),
+            Some("C:\\Games\\RocketLeague".to_string()),
+            None,
+        );
+
+        assert!(known_process_names(&game).is_empty());
+    }
 }
 
 fn open_uri(uri: &str) -> Result<Option<Child>, String> {

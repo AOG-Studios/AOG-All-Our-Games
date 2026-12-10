@@ -15,7 +15,8 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import packageInfo from "../../package.json";
 import { isDesktop, openPrivacyPolicy } from "../lib/desktop";
 import { getErrorCode, safeErrorMessage } from "../lib/errorCodes";
-import type { GameLaunchBehavior } from "../lib/interfaceSettings";
+import { supportedLanguages, useLocalization } from "../lib/localization";
+import type { GameLaunchBehavior, WindowCloseBehavior, WindowMinimizeBehavior } from "../lib/interfaceSettings";
 import { STARTING_PAGE_OPTIONS, type StartingPage } from "../lib/startingPage";
 import { EpicMark } from "./Sidebar";
 import { SteamMark } from "./SteamMark";
@@ -58,6 +59,8 @@ interface SettingsDialogProps {
   showFriendsSidebar: boolean;
   scrollSpeed: number;
   uiZoom: number;
+  windowMinimizeBehavior: WindowMinimizeBehavior;
+  windowCloseBehavior: WindowCloseBehavior;
   gameLaunchBehavior: GameLaunchBehavior;
   favoriteGameIds: string[];
   onScanOnStartupChange: (value: boolean) => void;
@@ -69,6 +72,8 @@ interface SettingsDialogProps {
   onShowFriendsSidebarChange: (value: boolean) => void;
   onScrollSpeedChange: (value: number) => void;
   onUiZoomChange: (value: number) => void;
+  onWindowMinimizeBehaviorChange: (value: WindowMinimizeBehavior) => void;
+  onWindowCloseBehaviorChange: (value: WindowCloseBehavior) => void;
   onGameLaunchBehaviorChange: (value: GameLaunchBehavior) => void;
   onImportBookmarks: (bookmarkIds: string[]) => Promise<number>;
   onImportSteamMetadata: () => Promise<string>;
@@ -78,15 +83,6 @@ interface SettingsDialogProps {
   onEpicConnect: () => Promise<number>;
   onEpicDisconnect: () => Promise<void>;
 }
-
-const sectionLabels: Record<SettingsSection, string> = {
-  general: "General",
-  integrations: "Integrations",
-  features: "Features",
-  interface: "Interface",
-};
-
-const languageOptions = [{ value: "English", label: "English" }] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -126,6 +122,8 @@ export function SettingsDialog({
   showFriendsSidebar,
   scrollSpeed,
   uiZoom,
+  windowMinimizeBehavior,
+  windowCloseBehavior,
   gameLaunchBehavior,
   favoriteGameIds,
   onScanOnStartupChange,
@@ -137,6 +135,8 @@ export function SettingsDialog({
   onShowFriendsSidebarChange,
   onScrollSpeedChange,
   onUiZoomChange,
+  onWindowMinimizeBehaviorChange,
+  onWindowCloseBehaviorChange,
   onGameLaunchBehaviorChange,
   onImportBookmarks,
   onImportSteamMetadata,
@@ -146,6 +146,14 @@ export function SettingsDialog({
   onEpicConnect,
   onEpicDisconnect,
 }: SettingsDialogProps) {
+  const { language, setLanguage, translate } = useLocalization();
+  const sectionLabels: Record<SettingsSection, string> = {
+    general: translate("general"),
+    integrations: translate("integrations"),
+    features: translate("features"),
+    interface: translate("interface"),
+  };
+  const languageOptions = supportedLanguages.map(({ value, label }) => ({ value, label }));
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [settingsSearch, setSettingsSearch] = useState("");
   const [steamAction, setSteamAction] = useState<"connect" | "sync" | "disconnect" | null>(null);
@@ -173,11 +181,11 @@ export function SettingsDialog({
       .map((group) => ({
         ...group,
         items: group.items.filter((item) =>
-          `${group.caption} ${item.label}`.toLocaleLowerCase().includes(normalizedSettingsSearch),
+          `${group.caption} ${translate(item.section)}`.toLocaleLowerCase().includes(normalizedSettingsSearch),
         ),
       }))
       .filter((group) => group.items.length > 0),
-    [normalizedSettingsSearch],
+    [normalizedSettingsSearch, language],
   );
   const formatError = (error: unknown) => {
     const message = safeErrorMessage(error);
@@ -435,9 +443,9 @@ export function SettingsDialog({
       >
         <div>
           {!standalone && <span className="eyebrow">PREFERENCES</span>}
-          <h2 id="settings-title">Settings</h2>
+          <h2 id="settings-title">{translate("settings")}</h2>
         </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close settings" disabled={steamAction === "connect" || epicAction === "connect"}>
+        <button className="icon-button" onClick={onClose} aria-label={translate("closeSettings")} disabled={steamAction === "connect" || epicAction === "connect"}>
           <X size={18} />
         </button>
       </header>
@@ -447,8 +455,8 @@ export function SettingsDialog({
             <Search size={16} aria-hidden="true" />
             <input
               type="search"
-              aria-label="Search settings"
-              placeholder="Search settings"
+              aria-label={translate("searchSettings")}
+              placeholder={translate("searchSettings")}
               value={settingsSearch}
               onChange={(event) => setSettingsSearch(event.currentTarget.value)}
             />
@@ -477,14 +485,14 @@ export function SettingsDialog({
                       onClick={() => setSection(item.section)}
                     >
                       <Icon size={17} />
-                      <span>{item.label}</span>
+                      <span>{translate(item.section)}</span>
                     </button>
                   );
                 })}
               </div>
             ))
           ) : (
-            <p className="settings-nav__empty">No matching sections</p>
+            <p className="settings-nav__empty">{translate("noMatchingSections")}</p>
           )}
           <div className="settings-nav__version" aria-label={`AOG version ${packageInfo.version}`}>
             {packageInfo.version}
@@ -515,21 +523,21 @@ export function SettingsDialog({
                 {steamAccountId ? (
                   <>
                     <span className="integration-status integration-status--connected">
-                      Connected{steamAccountName ? ` (${steamAccountName})` : ""}
+                      {translate("connected")}{steamAccountName ? ` (${steamAccountName})` : ""}
                     </span>
                     <button
                       className="secondary-button secondary-button--outlined integration-row__disconnect"
                       disabled={steamAction !== null}
-                      aria-label="Disconnect Steam account"
+                      aria-label={`${translate("disconnect")} Steam account`}
                       onClick={() => setDisconnectConfirmation("steam")}
                     >
-                      {steamAction === "disconnect" ? "Disconnecting…" : "Disconnect"}
+                      {steamAction === "disconnect" ? translate("disconnecting") : translate("disconnect")}
                     </button>
                   </>
                 ) : (
                   <div className="integration-actions">
                     <span className="integration-status" role={steamConnecting ? "status" : undefined}>
-                      {steamConnecting ? steamStatus || "Connecting…" : "Not connected"}
+                      {steamConnecting ? steamStatus || "Connecting…" : translate("notConnected")}
                     </span>
                     <button
                       className={`steam-consent__connect integration-connect-button${steamConnecting ? " integration-connect-button--loading" : ""}`}
@@ -537,7 +545,7 @@ export function SettingsDialog({
                       aria-label={steamConnecting ? "Connecting to Steam" : undefined}
                       onClick={openSteamConsent}
                     >
-                      {steamConnecting ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : "Connect"}
+                      {steamConnecting ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : translate("connect")}
                     </button>
                   </div>
                 )}
@@ -551,21 +559,21 @@ export function SettingsDialog({
                 {epicAccountId ? (
                   <>
                     <span className="integration-status integration-status--connected">
-                      Connected{epicAccountName ? ` (${epicAccountName})` : ""}
+                      {translate("connected")}{epicAccountName ? ` (${epicAccountName})` : ""}
                     </span>
                     <button
                       className="secondary-button secondary-button--outlined integration-row__disconnect"
                       disabled={epicAction !== null || steamAction !== null}
-                      aria-label="Disconnect Epic account"
+                      aria-label={`${translate("disconnect")} Epic account`}
                       onClick={() => setDisconnectConfirmation("epic")}
                     >
-                      {epicAction === "disconnect" ? "Disconnecting…" : "Disconnect"}
+                      {epicAction === "disconnect" ? translate("disconnecting") : translate("disconnect")}
                     </button>
                   </>
                 ) : (
                   <div className="integration-actions">
                     <span className="integration-status" role={epicConnecting ? "status" : undefined}>
-                      {epicConnecting ? epicStatus || "Opening sign-in…" : "Not connected"}
+                      {epicConnecting ? epicStatus || "Opening sign-in…" : translate("notConnected")}
                     </span>
                     <button
                       className={`steam-consent__connect integration-connect-button${epicConnecting ? " integration-connect-button--loading" : ""}`}
@@ -573,7 +581,7 @@ export function SettingsDialog({
                       aria-label={epicConnecting ? "Connecting to Epic" : undefined}
                       onClick={openEpicConsent}
                     >
-                      {epicConnecting ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : "Connect"}
+                      {epicConnecting ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : translate("connect")}
                     </button>
                   </div>
                 )}
@@ -666,29 +674,6 @@ export function SettingsDialog({
           {section === "interface" && (
             <div className="interface-settings">
               <section className="interface-settings__group" aria-label="Customizations">
-                <div className="interface-settings__row interface-settings__row--preferred">
-                  <span className="interface-settings__label">Preferred store</span>
-                  <div className="interface-settings__choices" role="radiogroup" aria-label="Preferred store">
-                    <label className="interface-settings__choice">
-                      <input
-                        type="radio"
-                        name="preferred-store"
-                        checked={startingPage === "steam"}
-                        onChange={() => onStartingPageChange("steam")}
-                      />
-                      <span>Steam</span>
-                    </label>
-                    <label className="interface-settings__choice">
-                      <input
-                        type="radio"
-                        name="preferred-store"
-                        checked={startingPage === "epic"}
-                        onChange={() => onStartingPageChange("epic")}
-                      />
-                      <span>Epic Games Store</span>
-                    </label>
-                  </div>
-                </div>
                 <div className="interface-settings__row">
                   <span className="interface-settings__label">Friends sidebar</span>
                   <label className="feature-toggle">
@@ -774,11 +759,21 @@ export function SettingsDialog({
                   <span className="interface-settings__label">When minimizing the window</span>
                   <div className="interface-settings__choices" role="radiogroup" aria-label="When minimizing the window">
                     <label className="interface-settings__choice">
-                      <input type="radio" name="window-minimize-behavior" checked readOnly />
+                      <input
+                        type="radio"
+                        name="window-minimize-behavior"
+                        checked={windowMinimizeBehavior === "taskbar"}
+                        onChange={() => onWindowMinimizeBehaviorChange("taskbar")}
+                      />
                       <span>Minimize to taskbar</span>
                     </label>
-                    <label className="interface-settings__choice interface-settings__choice--unavailable" title="Minimize to tray is not available yet.">
-                      <input type="radio" name="window-minimize-behavior" disabled />
+                    <label className="interface-settings__choice">
+                      <input
+                        type="radio"
+                        name="window-minimize-behavior"
+                        checked={windowMinimizeBehavior === "tray"}
+                        onChange={() => onWindowMinimizeBehaviorChange("tray")}
+                      />
                       <span>Minimize to tray</span>
                     </label>
                   </div>
@@ -787,11 +782,21 @@ export function SettingsDialog({
                   <span className="interface-settings__label">When closing the window</span>
                   <div className="interface-settings__choices" role="radiogroup" aria-label="When closing the window">
                     <label className="interface-settings__choice">
-                      <input type="radio" name="window-close-behavior" checked readOnly />
+                      <input
+                        type="radio"
+                        name="window-close-behavior"
+                        checked={windowCloseBehavior === "exit"}
+                        onChange={() => onWindowCloseBehaviorChange("exit")}
+                      />
                       <span>Exit AOG</span>
                     </label>
-                    <label className="interface-settings__choice interface-settings__choice--unavailable" title="Minimize to tray is not available yet.">
-                      <input type="radio" name="window-close-behavior" disabled />
+                    <label className="interface-settings__choice">
+                      <input
+                        type="radio"
+                        name="window-close-behavior"
+                        checked={windowCloseBehavior === "tray"}
+                        onChange={() => onWindowCloseBehaviorChange("tray")}
+                      />
                       <span>Minimize to tray</span>
                     </label>
                   </div>
@@ -817,8 +822,13 @@ export function SettingsDialog({
                       />
                       <span>Minimize to taskbar</span>
                     </label>
-                    <label className="interface-settings__choice interface-settings__choice--unavailable" title="Minimize to tray is not available yet.">
-                      <input type="radio" name="game-launch-behavior" disabled />
+                    <label className="interface-settings__choice">
+                      <input
+                        type="radio"
+                        name="game-launch-behavior"
+                        checked={gameLaunchBehavior === "tray"}
+                        onChange={() => onGameLaunchBehaviorChange("tray")}
+                      />
                       <span>Minimize to tray</span>
                     </label>
                   </div>
@@ -831,8 +841,15 @@ export function SettingsDialog({
             <div className="general-settings">
               <div className="general-settings__group">
                 <div className="general-settings__row">
-                  <span className="general-settings__label">Language</span>
-                  <SettingsDropdown label="Language" id="language-options" value="English" options={languageOptions} />
+                  <span className="general-settings__label">{translate("language")}</span>
+                  <SettingsDropdown
+                    label={translate("language")}
+                    id="language-options"
+                    value={language}
+                    options={languageOptions}
+                    placement="below"
+                    onChange={setLanguage}
+                  />
                 </div>
                 <div className="general-settings__row">
                   <span className="general-settings__label">Bug reports</span>
@@ -1070,6 +1087,7 @@ interface SettingsDropdownProps<T extends string> {
   id: string;
   value: T;
   options: readonly SettingsDropdownOption<T>[];
+  placement?: "above" | "below";
   onChange?: (value: T) => void;
 }
 
@@ -1078,6 +1096,7 @@ function SettingsDropdown<T extends string>({
   id,
   value,
   options,
+  placement = "above",
   onChange,
 }: SettingsDropdownProps<T>) {
   const [open, setOpen] = useState(false);
@@ -1133,7 +1152,7 @@ function SettingsDropdown<T extends string>({
       </button>
       {open && (
         <div
-          className="settings-dropdown__menu"
+          className={`settings-dropdown__menu${placement === "below" ? " settings-dropdown__menu--below" : ""}`}
           id={id}
           role="listbox"
           aria-label={`${label} options`}

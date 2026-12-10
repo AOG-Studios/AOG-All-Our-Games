@@ -1,12 +1,14 @@
 import { ChevronLeft, ChevronRight, Copy, Minus, Square, X } from "../icons";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { WindowMinimizeBehavior } from "../lib/interfaceSettings";
 
 interface WindowControlsProps {
   onError: (message: string) => void;
   friendsOpen: boolean;
   onToggleFriends: () => void;
   showFriendsSidebar: boolean;
+  minimizeBehavior: WindowMinimizeBehavior;
 }
 
 interface SteamFriendsToggleProps {
@@ -28,7 +30,7 @@ export function SteamFriendsToggle({ open, onToggle, className }: SteamFriendsTo
   );
 }
 
-export function WindowControls({ onError, friendsOpen, onToggleFriends, showFriendsSidebar }: WindowControlsProps) {
+export function WindowControls({ onError, friendsOpen, onToggleFriends, showFriendsSidebar, minimizeBehavior }: WindowControlsProps) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -43,9 +45,14 @@ export function WindowControls({ onError, friendsOpen, onToggleFriends, showFrie
 
   const minimize = async () => {
     try {
-      await getCurrentWindow().minimize();
+      const currentWindow = getCurrentWindow();
+      if (minimizeBehavior === "tray") {
+        await currentWindow.hide();
+      } else {
+        await currentWindow.minimize();
+      }
     } catch (error) {
-      onError(`Could not minimize the window: ${String(error)}`);
+      onError(`Could not minimize the window${minimizeBehavior === "tray" ? " to the system tray" : ""}: ${String(error)}`);
     }
   };
 

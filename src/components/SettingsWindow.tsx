@@ -22,7 +22,16 @@ import {
   syncSteam,
   toggleFavorite,
 } from "../lib/desktop";
-import { applyScrollSpeed, readGameLaunchBehavior, readInterfaceNumber, type GameLaunchBehavior } from "../lib/interfaceSettings";
+import {
+  applyScrollSpeed,
+  readGameLaunchBehavior,
+  readInterfaceNumber,
+  readWindowCloseBehavior,
+  readWindowMinimizeBehavior,
+  type GameLaunchBehavior,
+  type WindowCloseBehavior,
+  type WindowMinimizeBehavior,
+} from "../lib/interfaceSettings";
 import { readStartingPage, type StartingPage } from "../lib/startingPage";
 
 function storedBoolean(key: string, fallback: boolean): boolean {
@@ -46,6 +55,8 @@ export function SettingsWindow() {
   const [showFriendsSidebar, setShowFriendsSidebar] = useState(() => storedBoolean("aog-show-friends-sidebar", true));
   const [scrollSpeed, setScrollSpeed] = useState(() => readInterfaceNumber("aog-scroll-speed", 1.5, 0.5, 3));
   const [uiZoom, setUiZoom] = useState(() => readInterfaceNumber("aog-ui-zoom", 100, 80, 120));
+  const [windowMinimizeBehavior, setWindowMinimizeBehavior] = useState<WindowMinimizeBehavior>(readWindowMinimizeBehavior);
+  const [windowCloseBehavior, setWindowCloseBehavior] = useState<WindowCloseBehavior>(readWindowCloseBehavior);
   const [gameLaunchBehavior, setGameLaunchBehavior] = useState<GameLaunchBehavior>(readGameLaunchBehavior);
   const [favoriteGameIds, setFavoriteGameIds] = useState<string[]>([]);
   const [steamAccountId, setSteamAccountId] = useState<string | null>(null);
@@ -279,6 +290,8 @@ export function SettingsWindow() {
         showFriendsSidebar={showFriendsSidebar}
         scrollSpeed={scrollSpeed}
         uiZoom={uiZoom}
+        windowMinimizeBehavior={windowMinimizeBehavior}
+        windowCloseBehavior={windowCloseBehavior}
         gameLaunchBehavior={gameLaunchBehavior}
         favoriteGameIds={favoriteGameIds}
         onScanOnStartupChange={(value) => { setScanOnStartup(value); void persist("aog-scan-startup", String(value)); }}
@@ -290,6 +303,8 @@ export function SettingsWindow() {
         onShowFriendsSidebarChange={(value) => { setShowFriendsSidebar(value); void persist("aog-show-friends-sidebar", String(value)); }}
         onScrollSpeedChange={(value) => { setScrollSpeed(value); void persist("aog-scroll-speed", String(value)); }}
         onUiZoomChange={(value) => { setUiZoom(value); void persist("aog-ui-zoom", String(value)); }}
+        onWindowMinimizeBehaviorChange={(value) => { setWindowMinimizeBehavior(value); void persist("aog-window-minimize-behavior", value); }}
+        onWindowCloseBehaviorChange={(value) => { setWindowCloseBehavior(value); void persist("aog-window-close-behavior", value); }}
         onGameLaunchBehaviorChange={(value) => { setGameLaunchBehavior(value); void persist("aog-game-launch-behavior", value); }}
         onImportBookmarks={importBookmarks}
         onImportSteamMetadata={importMetadata}

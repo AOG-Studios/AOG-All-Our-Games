@@ -1,4 +1,24 @@
-export type GameLaunchBehavior = "none" | "minimize";
+export type WindowMinimizeBehavior = "taskbar" | "tray";
+export type WindowCloseBehavior = "exit" | "tray";
+export type GameLaunchBehavior = "none" | "minimize" | "tray";
+
+export function readWindowMinimizeBehavior(): WindowMinimizeBehavior {
+  try {
+    return localStorage.getItem("aog-window-minimize-behavior") === "tray" ? "tray" : "taskbar";
+  } catch (error) {
+    console.warn(`Could not read the window minimize behavior: ${String(error)}`);
+    return "taskbar";
+  }
+}
+
+export function readWindowCloseBehavior(): WindowCloseBehavior {
+  try {
+    return localStorage.getItem("aog-window-close-behavior") === "tray" ? "tray" : "exit";
+  } catch (error) {
+    console.warn(`Could not read the window close behavior: ${String(error)}`);
+    return "exit";
+  }
+}
 
 export function readInterfaceNumber(
   key: string,
@@ -22,7 +42,7 @@ export function readInterfaceNumber(
 export function readGameLaunchBehavior(): GameLaunchBehavior {
   try {
     const value = localStorage.getItem("aog-game-launch-behavior");
-    return value === "minimize" ? "minimize" : "none";
+    return value === "tray" ? "tray" : value === "minimize" ? "minimize" : "none";
   } catch (error) {
     console.warn(`Could not read the game launch behavior: ${String(error)}`);
     return "none";

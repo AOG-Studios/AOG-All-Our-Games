@@ -24,6 +24,10 @@ pub fn epic_launch_uri(install_path: &str) -> Result<Option<String>, String> {
     epic::launch_uri(install_path)
 }
 
+pub fn epic_uninstall_uri(install_path: &str) -> Result<Option<String>, String> {
+    epic::uninstall_uri(install_path)
+}
+
 pub fn watch_paths() -> Vec<PathBuf> {
     let mut paths = steam::watch_paths();
     paths.extend(epic::watch_paths());

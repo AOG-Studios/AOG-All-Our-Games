@@ -68,6 +68,10 @@ export async function launchGame(id: string, closeClientOnExit: boolean): Promis
   await invoke("launch_game", { id, closeClientOnExit });
 }
 
+export async function uninstallGame(id: string): Promise<void> {
+  await invoke("uninstall_game", { id });
+}
+
 export async function isGameRunning(id: string): Promise<boolean> {
   return invoke<boolean>("is_game_running", { id });
 }
@@ -98,6 +102,10 @@ export async function installAogUpdate(version: string): Promise<void> {
 
 export async function openStoreInBrowser(store: "epic" | "gog" | "amazon"): Promise<void> {
   await invoke("open_store_in_browser", { store });
+}
+
+export async function openSteamStorePage(appId: string): Promise<void> {
+  await invoke("open_steam_store_page", { appId });
 }
 
 export async function openPrivacyPolicy(): Promise<void> {

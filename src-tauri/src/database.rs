@@ -583,6 +583,23 @@ pub fn record_launch(connection: &Connection, id: &str) -> rusqlite::Result<()> 
     Ok(())
 }
 
+pub fn add_playtime_minutes(
+    connection: &Connection,
+    id: &str,
+    minutes: u64,
+) -> rusqlite::Result<()> {
+    let changed = connection.execute(
+        "UPDATE games
+         SET playtime_minutes = COALESCE(playtime_minutes, 0) + ?2
+         WHERE id = ?1",
+        params![id, minutes as i64],
+    )?;
+    if changed == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+    Ok(())
+}
+
 pub fn list_launchers(connection: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut statement = connection.prepare(
         "SELECT name FROM launchers
@@ -729,6 +746,31 @@ mod tests {
         synchronize_games(&connection, &[], &[], &[]).expect("empty scan");
         assert!(list_games(&connection).expect("games").is_empty());
         assert!(list_launchers(&connection).expect("launchers").is_empty());
+    }
+
+    #[test]
+    fn epic_playtime_accumulates_and_preserves_existing_minutes() {
+        let connection = open(Path::new(":memory:")).expect("in-memory database");
+        let game = Game::new(
+            "Epic Example".to_string(),
+            "Epic Games".to_string(),
+            Some("epic-example".to_string()),
+            Some("C:\\Games\\Epic Example".to_string()),
+            None,
+        );
+        synchronize_games(
+            &connection,
+            std::slice::from_ref(&game),
+            &["Epic Games".to_string()],
+            &[],
+        )
+        .expect("Epic scan");
+
+        add_playtime_minutes(&connection, &game.id, 95).expect("first play session");
+        add_playtime_minutes(&connection, &game.id, 28).expect("second play session");
+
+        let saved = get_game(&connection, &game.id).expect("saved game");
+        assert_eq!(saved.playtime_minutes, Some(123));
     }
 
     #[test]

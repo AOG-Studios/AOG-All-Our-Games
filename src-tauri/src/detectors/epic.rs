@@ -164,6 +164,14 @@ fn latest_installations(contents: &str) -> Vec<EpicInstallation> {
 }
 
 pub fn launch_uri(install_path: &str) -> Result<Option<String>, String> {
+    launcher_uri(install_path, "launch", true)
+}
+
+pub fn uninstall_uri(install_path: &str) -> Result<Option<String>, String> {
+    launcher_uri(install_path, "uninstall", false)
+}
+
+fn launcher_uri(install_path: &str, action: &str, silent: bool) -> Result<Option<String>, String> {
     let Some(path) = installations_path() else {
         return Ok(None);
     };
@@ -172,10 +180,20 @@ pub fn launch_uri(install_path: &str) -> Result<Option<String>, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
-    Ok(launch_uri_from_installations(&contents, install_path))
+    Ok(launcher_uri_from_installations(
+        &contents,
+        install_path,
+        action,
+        silent,
+    ))
 }
 
-fn launch_uri_from_installations(contents: &str, install_path: &str) -> Option<String> {
+fn launcher_uri_from_installations(
+    contents: &str,
+    install_path: &str,
+    action: &str,
+    silent: bool,
+) -> Option<String> {
     let install_path = normalize_path(install_path);
     let installation = latest_installations(contents).into_iter().find(|entry| {
         entry.complete
@@ -185,10 +203,11 @@ fn launch_uri_from_installations(contents: &str, install_path: &str) -> Option<S
             && !entry.artifact_id.is_empty()
     })?;
     Some(format!(
-        "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
+        "com.epicgames.launcher://apps/{}%3A{}%3A{}?action={action}{}",
         encode_uri_component(&installation.namespace),
         encode_uri_component(&installation.item_id),
-        encode_uri_component(&installation.artifact_id)
+        encode_uri_component(&installation.artifact_id),
+        if silent { "&silent=true" } else { "" }
     ))
 }
 
@@ -257,7 +276,7 @@ pub fn installed() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{launch_uri_from_installations, parse_installations};
+    use super::{launcher_uri_from_installations, parse_installations};
     use serde_json::json;
     use std::fs;
 
@@ -360,9 +379,30 @@ mod tests {
         .to_string();
 
         assert_eq!(
-            launch_uri_from_installations(&contents, "d:/games/fortnite/"),
+            launcher_uri_from_installations(&contents, "d:/games/fortnite/", "launch", true),
             Some(
                 "com.epicgames.launcher://apps/fn%3Afortnite-item%3AFortnite?action=launch&silent=true"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn builds_confirmation_based_uninstall_uri_from_installation_ids() {
+        let contents = json!({
+            "installationId": "fortnite",
+            "complete": true,
+            "dir": "D:\\Games\\Fortnite",
+            "namespace": "fn",
+            "itemId": "fortnite-item",
+            "artifactId": "Fortnite"
+        })
+        .to_string();
+
+        assert_eq!(
+            launcher_uri_from_installations(&contents, "d:/games/fortnite/", "uninstall", false),
+            Some(
+                "com.epicgames.launcher://apps/fn%3Afortnite-item%3AFortnite?action=uninstall"
                     .to_string()
             )
         );

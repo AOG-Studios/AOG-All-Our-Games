@@ -12,12 +12,15 @@ use std::collections::{HashMap, HashSet};
 use std::process::Child;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
 pub struct AppState {
     database: Mutex<rusqlite::Connection>,
     running: Mutex<HashMap<String, Child>>,
     closing_monitors: Mutex<HashSet<String>>,
+    activity_monitors: Mutex<HashSet<String>>,
     scan: Mutex<()>,
     watcher: Mutex<Option<RecommendedWatcher>>,
 }
@@ -275,6 +278,11 @@ fn launch_game(
             .lock()
             .map_err(|error| format!("Could not access the library database: {error}"))?;
         database::record_launch(&connection, &id).map_err(|error| error.to_string())?;
+        drop(connection);
+        if game.platform == "Epic Games" {
+            start_epic_playtime_monitor(app.clone(), game.clone());
+        }
+        emit_library_updated(&app);
     }
     #[cfg(windows)]
     if installed && game.platform == "Steam" {
@@ -291,6 +299,134 @@ fn launch_game(
         }
     }
     Ok(())
+}
+
+fn start_epic_playtime_monitor(app: tauri::AppHandle, game: games::Game) {
+    let game_id = game.id.clone();
+    {
+        let state = app.state::<AppState>();
+        let mut monitors = match state.activity_monitors.lock() {
+            Ok(monitors) => monitors,
+            Err(error) => {
+                emit_launcher_error(
+                    &app,
+                    format!(
+                        "Could not monitor Epic play time for {}: {error}",
+                        game.title
+                    ),
+                );
+                return;
+            }
+        };
+        if !monitors.insert(game_id.clone()) {
+            return;
+        }
+    }
+
+    let worker_app = app.clone();
+    let worker_game = game.clone();
+    let spawn_result = std::thread::Builder::new()
+        .name(format!("aog-epic-playtime-{}", game_id))
+        .spawn(move || {
+            match track_game_session(&worker_game) {
+                Ok(Some(elapsed)) => {
+                    let minutes = elapsed.as_secs().saturating_add(30) / 60;
+                    if minutes > 0 {
+                        let state = worker_app.state::<AppState>();
+                        let result = match state.database.lock() {
+                            Ok(connection) => database::add_playtime_minutes(
+                                &connection,
+                                &worker_game.id,
+                                minutes,
+                            )
+                            .map_err(|error| error.to_string()),
+                            Err(error) => {
+                                Err(format!("Could not access the library database: {error}"))
+                            }
+                        };
+                        match result {
+                            Ok(()) => emit_library_updated(&worker_app),
+                            Err(error) => emit_launcher_error(
+                                &worker_app,
+                                format!(
+                                    "Could not save Epic play time for {}: {error}",
+                                    worker_game.title
+                                ),
+                            ),
+                        }
+                    }
+                }
+                Ok(None) => emit_launcher_error(
+                    &worker_app,
+                    format!(
+                        "AOG could not detect {} starting, so its Epic play time was not tracked.",
+                        worker_game.title
+                    ),
+                ),
+                Err(error) => emit_launcher_error(
+                    &worker_app,
+                    format!(
+                        "Could not monitor Epic play time for {}: {error}",
+                        worker_game.title
+                    ),
+                ),
+            }
+
+            let state = worker_app.state::<AppState>();
+            match state.activity_monitors.lock() {
+                Ok(mut monitors) => {
+                    monitors.remove(&worker_game.id);
+                }
+                Err(error) => eprintln!(
+                    "Could not finish the {} Epic play-time monitor: {error}",
+                    worker_game.title
+                ),
+            };
+        });
+
+    if let Err(error) = spawn_result {
+        let state = app.state::<AppState>();
+        if let Ok(mut monitors) = state.activity_monitors.lock() {
+            monitors.remove(&game_id);
+        }
+        emit_launcher_error(
+            &app,
+            format!(
+                "Could not start Epic play-time tracking for {}: {error}",
+                game.title
+            ),
+        );
+    }
+}
+
+fn track_game_session(game: &games::Game) -> Result<Option<Duration>, String> {
+    let start_deadline = Instant::now() + Duration::from_secs(180);
+    let started_at = loop {
+        match launcher::is_running(game)? {
+            true => break Some(Instant::now()),
+            false if Instant::now() < start_deadline => {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            false => break None,
+        }
+    };
+
+    let Some(started_at) = started_at else {
+        return Ok(None);
+    };
+
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if !launcher::is_running(game)? {
+            return Ok(Some(started_at.elapsed()));
+        }
+    }
+}
+
+fn emit_library_updated(app: &tauri::AppHandle) {
+    if let Err(error) = app.emit("library-updated", ()) {
+        eprintln!("Library data changed, but AOG could not refresh its view: {error}");
+    }
 }
 
 #[cfg(windows)]
@@ -489,6 +625,26 @@ async fn is_game_running(id: String, app: tauri::AppHandle) -> Result<bool, Stri
 }
 
 #[tauri::command]
+async fn uninstall_game(id: String, app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let game = {
+            let connection = state
+                .database
+                .lock()
+                .map_err(|error| format!("Could not access the library database: {error}"))?;
+            database::get_game(&connection, &id).map_err(|error| error.to_string())?
+        };
+        if launcher::is_running(&game)? {
+            return Err(format!("Close {} before uninstalling it.", game.title));
+        }
+        launcher::uninstall(&game)
+    })
+    .await
+    .map_err(|error| format!("Could not start the uninstall flow: {error}"))?
+}
+
+#[tauri::command]
 fn open_game_folder(id: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
     let connection = state
         .database
@@ -612,6 +768,36 @@ fn open_store_in_browser(store: String) -> Result<(), String> {
         _ => return Err(format!("Unsupported store: {store}")),
     };
     open_external_url(url, description)
+}
+
+#[tauri::command]
+fn open_steam_store_page(app_id: String) -> Result<(), String> {
+    let url = steam_store_page_url(&app_id)?;
+    open_external_url(&url, "the Steam store page")
+}
+
+fn steam_store_page_url(app_id: &str) -> Result<String, String> {
+    let app_id = app_id
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "The Steam app ID is invalid.".to_string())?;
+    Ok(format!("https://store.steampowered.com/app/{app_id}/"))
+}
+
+#[cfg(test)]
+mod steam_store_page_tests {
+    use super::steam_store_page_url;
+
+    #[test]
+    fn steam_store_page_url_accepts_numeric_app_ids_only() {
+        assert_eq!(
+            steam_store_page_url("440").expect("valid Steam app ID"),
+            "https://store.steampowered.com/app/440/"
+        );
+        assert!(steam_store_page_url("440/other").is_err());
+        assert!(steam_store_page_url("0").is_err());
+    }
 }
 
 #[tauri::command]
@@ -956,6 +1142,62 @@ fn set_collection_game(
         .map_err(|error| error.to_string())
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("Could not restore AOG from the system tray: the main window was not found.");
+        return;
+    };
+
+    if let Err(error) = window.show() {
+        eprintln!("Could not show the AOG window from the system tray: {error}");
+        return;
+    }
+    if let Err(error) = window.unminimize() {
+        eprintln!("Could not restore the AOG window from the system tray: {error}");
+        return;
+    }
+    if let Err(error) = window.set_focus() {
+        eprintln!("Could not focus the AOG window from the system tray: {error}");
+    }
+}
+
+fn initialize_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show-aog", "Show AOG", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "exit-aog", "Exit AOG", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &exit])?;
+    let icon = app.default_window_icon().cloned().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "The default AOG icon is unavailable",
+        )
+    })?;
+
+    TrayIconBuilder::new()
+        .icon(icon)
+        .menu(&menu)
+        .tooltip("AOG — All Our Games")
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show-aog" => show_main_window(app),
+            "exit-aog" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => show_main_window(tray.app_handle()),
+            _ => {}
+        })
+        .build(app)?;
+
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -966,6 +1208,7 @@ pub fn run() {
                 database: Mutex::new(connection),
                 running: Mutex::new(HashMap::new()),
                 closing_monitors: Mutex::new(HashSet::new()),
+                activity_monitors: Mutex::new(HashSet::new()),
                 scan: Mutex::new(()),
                 watcher: Mutex::new(None),
             });
@@ -973,6 +1216,7 @@ pub fn run() {
             if let Ok(mut state_watcher) = app.state::<AppState>().watcher.lock() {
                 *state_watcher = watcher;
             }
+            initialize_tray(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -985,6 +1229,7 @@ pub fn run() {
             import_steam_metadata,
             launch_game,
             is_game_running,
+            uninstall_game,
             open_game_folder,
             open_library_folder,
             get_auto_start,
@@ -994,6 +1239,7 @@ pub fn run() {
             check_for_updates,
             install_update,
             open_store_in_browser,
+            open_steam_store_page,
             open_privacy_policy,
             detected_launchers,
             steam_account_status,
